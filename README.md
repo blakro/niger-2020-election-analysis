@@ -9,7 +9,9 @@ Le projet part des scripts d'extraction de
 [grlurton/resultats_election_niger_2020](https://github.com/grlurton/resultats_election_niger_2020)
 et pousse l'analyse plus loin, avec un pipeline reproductible de bout en bout.
 
-![Aperçu du tableau de bord](dashboard/preview.png)
+**▶️ Démo en ligne : [le tableau de bord interactif](https://blakro.github.io/niger-2020-election-analysis/dashboard/)**
+
+[![Aperçu du tableau de bord](dashboard/preview.png)](https://blakro.github.io/niger-2020-election-analysis/dashboard/)
 
 ## 🔎 Ce que montrent les données
 
