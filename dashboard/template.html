@@ -169,11 +169,11 @@
     <section class="card">
       <div class="map-head">
         <div>
-          <h2 id="mapTitle">Vainqueur par commune</h2>
+          <h2 id="mapTitle">Candidat en tête par commune</h2>
           <p class="hint" id="mapHint">Survolez une commune pour le détail. Cliquez pour la sélectionner.</p>
         </div>
         <div class="toggle" role="group" aria-label="Mode de la carte">
-          <button id="modeWinner" aria-pressed="true">Vainqueur</button>
+          <button id="modeWinner" aria-pressed="true">Candidat en tête</button>
           <button id="modeTurnout" aria-pressed="false">Participation</button>
         </div>
       </div>
@@ -189,7 +189,7 @@
       </section>
       <section class="card" id="regionCard">
         <h2>Participation par région</h2>
-        <p class="hint">Taux de participation = votants / inscrits. Couleur = vainqueur de la région.</p>
+        <p class="hint">Taux de participation = votants / inscrits. Couleur = candidat en tête dans la région.</p>
         <div class="bars" id="turnoutBars"></div>
       </section>
     </div>
@@ -205,7 +205,7 @@
           <th data-k="commune">Commune</th>
           <th data-k="department">Département</th>
           <th data-k="region">Région</th>
-          <th data-k="winner">Vainqueur</th>
+          <th data-k="winner">En tête</th>
           <th class="num" data-k="winner_share">Part %</th>
           <th class="num" data-k="margin">Marge %</th>
           <th class="num" data-k="turnout">Partic. %</th>
@@ -220,6 +220,7 @@
     <p><b>Source des données&nbsp;:</b> CENI Niger, compilées par
     <a href="https://github.com/grlurton/resultats_election_niger_2020">grlurton/resultats_election_niger_2020</a>.
     Fonds géographiques&nbsp;: <a href="https://data.humdata.org/dataset/niger-administrative-boundaries">HDX — Niger administrative boundaries</a>.</p>
+    <p id="couverture"></p>
     <p>Pipeline&nbsp;: données brutes → nettoyage Python (<code>src/build_dataset.py</code>) → notebook EDA → ce tableau de bord interactif.
     Analyse&nbsp;: Mohamed Assane Blakro.</p>
   </footer>
@@ -263,7 +264,7 @@ function renderKpis() {
     ["Participation", pct(k.turnout), fmt(k.voters) + " votants"],
     ["Suffrages exprimés", fmt(k.valid_votes), fmt(k.null_ballots) + " bulletins nuls"],
     ["Candidats", k.candidates, "1<sup>er</sup> tour"],
-    ["Vainqueur (national)", k.winner, pct(k.winner_pct)],
+    ["En tête au 1<sup>er</sup> tour", k.winner, pct(k.winner_pct)],
   ];
   $("#kpis").innerHTML = items.map((it,i)=>`
     <div class="kpi">
@@ -292,12 +293,7 @@ function candidateData() {
   if (region === "National") {
     return DATA.national.map(d=>({name:d.candidate, pct:d.pct}));
   }
-  const rc = DATA.region_candidate[region] || {};
-  return Object.entries(rc)
-    .filter(([k])=>k!=="Other")
-    .map(([k,v])=>({name:k, pct:v}))
-    .concat([{name:"Autres", pct: rc.Other||0}])
-    .sort((a,b)=>b.pct-a.pct);
+  return DATA.region_candidate[region].map(d=>({name:d.candidate, pct:d.share}));  // « Autres » reste en dernier
 }
 function renderBars() {
   const rows = candidateData().filter(d=>d.pct>0).slice(0, region==="National"?12:7);
@@ -305,7 +301,7 @@ function renderBars() {
   $("#barsTitle").textContent = region==="National" ? "Résultats nationaux" : `Résultats — région de ${region}`;
   $("#barsHint").textContent = region==="National"
     ? "Part des suffrages exprimés valables — 12 premiers candidats sur 30."
-    : "Part des suffrages exprimés valables dans la région.";
+    : "Part des suffrages exprimés valables — 6 premiers candidats de la région.";
   $("#bars").innerHTML = rows.map(d=>`
     <div class="bar-row">
       <div class="name" title="${d.name}">${d.name}</div>
@@ -364,7 +360,7 @@ function renderMap() {
     const dim = (region!=="National" && c.region!==region) ? " dim" : "";
     return `<path class="commune${dim}" d="${f._d}" fill="${fill}" data-id="${c.id}"></path>`;
   }).join("");
-  $("#mapTitle").textContent = mapMode==="winner" ? "Vainqueur par commune" : "Participation par commune";
+  $("#mapTitle").textContent = mapMode==="winner" ? "Candidat en tête par commune" : "Participation par commune";
   renderLegend();
 }
 function renderLegend() {
@@ -397,7 +393,8 @@ function communeTip(c){
   const top=c.top.map(t=>`<div class="r"><span><span class="dot" style="background:${barColor(t.candidate)}"></span>${t.candidate}</span><b>${t.share.toFixed(1).replace('.',',')} %</b></div>`).join("");
   return `<h4>${c.commune}</h4><p class="meta">${c.department} · ${c.region}</p>${top}
     <div class="r" style="margin-top:6px;border-top:1px solid var(--grid);padding-top:5px"><span>Participation</span><b>${pct(c.turnout)}</b></div>
-    <div class="r"><span>Inscrits</span><b>${fmt(c.registered)}</b></div>`;
+    <div class="r"><span>Inscrits</span><b>${fmt(c.registered)}</b></div>
+    ${c.stations_reported<c.stations?`<div class="r"><span>Bureaux transmis</span><b>${c.stations_reported} sur ${c.stations}</b></div>`:""}`;
 }
 $("#map").addEventListener("mousemove", e=>{
   const p=e.target.closest(".commune"); if(!p){hideTip();return;}
@@ -457,6 +454,11 @@ function update(){
   renderTurnout();
   renderMap();
   renderTable();
+}
+{
+  const k=DATA.kpis, trous=DATA.communes.filter(c=>c.stations_reported<c.stations).length;
+  $("#couverture").textContent=`${fmt(k.stations-k.stations_reported)} bureaux de vote sur ${fmt(k.stations)} n'ont pas transmis leurs résultats, `+
+    `dans ${trous} communes : les chiffres de ces communes sont incomplets (détail au survol de la carte).`;
 }
 renderKpis();
 buildMapGeometry();

@@ -39,20 +39,22 @@ def load_results() -> pd.DataFrame:
             "Nombre total d'électeurs d'inscrits": "registered",
             "Nombre bulletin nuls": "null_ballots",
             "Nombre de bureaux de vote": "polling_stations",
+            "Nombre de bureaux de vote parvenus": "stations_reported",
             "commune_id": "commune_id",
             "Name": "region",
             "dep_name": "department",
             "comm_name": "commune",
         }
     )
-    # Trim the whitespace that survives the CENI export.
+    # Trim what survives the CENI export: spaces and one stray semicolon ("TIBIRI (DOUTCHI);").
     for col in ["candidate", "region", "department", "commune"]:
-        df[col] = df[col].astype("string").str.strip()
+        df[col] = df[col].astype("string").str.strip(" ;")
 
     keep = [
         "commune_id", "region", "department", "commune",
         "candidate", "votes",
-        "registered", "voters", "valid_votes", "null_ballots", "polling_stations",
+        "registered", "voters", "valid_votes", "null_ballots",
+        "polling_stations", "stations_reported",
     ]
     return df[keep].copy()
 
@@ -76,6 +78,7 @@ def build_commune(df: pd.DataFrame) -> pd.DataFrame:
             valid_votes=("valid_votes", "first"),
             null_ballots=("null_ballots", "first"),
             polling_stations=("polling_stations", "first"),
+            stations_reported=("stations_reported", "first"),
         )
         .reset_index()
     )
@@ -146,6 +149,8 @@ def to_dashboard_json(national, commune, region, long_df) -> dict:
         "candidates": int(national.shape[0]),
         "communes": int(commune.shape[0]),
         "regions": int(region.shape[0]),
+        "stations": int(commune["polling_stations"].sum()),
+        "stations_reported": int(commune["stations_reported"].sum()),
         "winner": national.iloc[0]["candidate"],
         "winner_pct": round(float(national.iloc[0]["pct"]), 2),
     }
@@ -170,6 +175,8 @@ def to_dashboard_json(national, commune, region, long_df) -> dict:
                 "registered": int(r.registered),
                 "voters": int(r.voters),
                 "valid_votes": int(r.valid_votes),
+                "stations": int(r.polling_stations),
+                "stations_reported": int(r.stations_reported),
                 "turnout": float(r.turnout),
                 "null_rate": float(r.null_rate),
                 "winner": r.winner,
@@ -198,20 +205,16 @@ def to_dashboard_json(national, commune, region, long_df) -> dict:
         for r in national.itertuples()
     ]
 
-    # Region x candidate matrix (top candidates only) for the stacked view.
-    top_cands = list(national.head(6)["candidate"])
-    reg_cand = (
-        long_df.groupby(["region", "candidate"])["votes"].sum().reset_index()
-    )
-    reg_totals = reg_cand.groupby("region")["votes"].transform("sum")
-    reg_cand["share"] = (reg_cand["votes"] / reg_totals * 100).round(2)
+    # Each region shows its own leading candidates: a national top 6 would hide
+    # regional figures (e.g. Hassane Baraze Moussa, 11.6 % in Dosso).
+    reg_cand = long_df.groupby(["region", "candidate"], as_index=False)["votes"].sum()
+    reg_cand["share"] = reg_cand["votes"] / reg_cand.groupby("region")["votes"].transform("sum") * 100
     region_candidate = {}
     for reg, grp in reg_cand.groupby("region"):
-        d = {row.candidate: float(row.share) for row in grp.itertuples()}
-        region_candidate[reg] = {
-            **{c: d.get(c, 0.0) for c in top_cands},
-            "Other": round(100 - sum(d.get(c, 0.0) for c in top_cands), 2),
-        }
+        top = grp.nlargest(6, "votes")
+        region_candidate[reg] = [
+            {"candidate": r.candidate, "share": round(float(r.share), 2)} for r in top.itertuples()
+        ] + [{"candidate": "Autres", "share": round(100 - float(top["share"].sum()), 2)}]
 
     return {
         "meta": {
@@ -221,7 +224,6 @@ def to_dashboard_json(national, commune, region, long_df) -> dict:
         },
         "kpis": kpis,
         "national": national_list,
-        "top_candidates": top_cands,
         "communes": communes,
         "regions": regions,
         "region_candidate": region_candidate,
